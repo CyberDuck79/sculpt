@@ -193,6 +193,12 @@ does not pile them up. The effects keep working on what comes in, so each new la
 is recorded with them. Set **Input** back to `input` and the loop goes through the
 effects again.
 
+What was still ringing when the loop closes, a reverb or the repeats of a delay, is
+not lost: it goes on being recorded onto the start of the loop until the effects have
+fallen silent, 12 seconds at most. `TAIL` blinks on K3 meanwhile, and a tail longer
+than the loop goes round it more than once. Anything you play during that time is
+recorded with it. K3 during the tail carries on into an overdub.
+
 **In level** is needed to record your instrument with `output`: at 0%, nothing of the
 input reaches the effects. It is at 0% by default because the norns already lets you
 hear the input as it is (**LEVELS > monitor**), and both together colour the sound

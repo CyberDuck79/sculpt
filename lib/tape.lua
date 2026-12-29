@@ -5,7 +5,8 @@
 -- sens et calage s'y appliquent comme à un fichier.
 --
 -- États : empty (rien), armed (attend la mesure), rec (première prise),
--- play, dub (overdub), stop.
+-- tail (la queue des effets se dépose sur la boucle), play, dub (overdub),
+-- stop.
 
 local tape = {}
 
@@ -29,6 +30,13 @@ local file_view = { wave = nil, seconds = 0, top = nil }
 local tape_view = { wave = nil, seconds = 0, top = nil }
 -- en overdub : la dernière colonne écrite
 local dub_col
+-- La queue des effets, après une prise à la sortie de la chaîne : elle est
+-- finie quand le niveau reste sous TAIL_FLOOR pendant TAIL_QUIET messages
+-- (un tiers de seconde), ou au bout de TAIL_MAX secondes.
+local TAIL_FLOOR, TAIL_QUIET, TAIL_MAX = 0.0015, 10, 12
+local tail_quiet, tail_start = 0, 0
+-- définies plus bas, appelées de partout
+local start_tail, end_tail
 
 function tape.init(s, p)
   state, parameters = s, p
@@ -69,6 +77,7 @@ function tape.material_changed()
   if tape.state == "rec" or tape.state == "armed" then tape.state = "empty" end
   engine.tape_rec(0)
   engine.tape_dub(0)
+  if tape.state == "tail" then end_tail() end
   if tape.state == "dub" then tape.state = "play" end
   engine.tape_mode(tape.on() and 1 or 0)
   show(current())
@@ -140,6 +149,31 @@ function tape.close(beats)
   engine.tape_rec(0)
 end
 
+-- Une boucle prise à la sortie de la chaîne ne repasse pas dans les effets.
+-- Ce qui sonnait encore à la fin de la prise (une réverbe, les répétitions
+-- d'un delay) serait donc perdu au raccord. On le laisse se déposer sur le
+-- début de la boucle : un overdub sans effacement, qui s'arrête de lui-même
+-- quand la chaîne s'est tue. Une queue plus longue que la boucle en fait
+-- plusieurs fois le tour.
+start_tail = function()
+  tape.state = "tail"
+  dub_col = nil
+  tail_quiet, tail_start = 0, util.time()
+  engine.tape_sos(1)
+  engine.tape_dub(1)
+end
+
+-- keep : l'overdub continue, à la main
+end_tail = function(keep)
+  engine.tape_sos(params:get("tape_sos"))
+  if keep then
+    tape.state = "dub"
+  else
+    engine.tape_dub(0)
+    tape.state = "play"
+  end
+end
+
 -- L'engine dit la longueur de la prise, en images. Calée, on lui rend la
 -- longueur exacte : un nombre entier de temps au tempo de l'horloge.
 function tape.length_in(frames, sr)
@@ -170,18 +204,19 @@ function tape.length_in(frames, sr)
   params:set("src_length", 1)
   params:set("play", 1, true)
   if tape.on() then show(current()) end
+  if tape.on() and params:get("tape_input") == 2 then start_tail() end
 end
 
 -- pendant une prise ou un overdub : le niveau qui s'écrit, et où
 function tape.level_in(wph, amp, ph)
   if tape.state == "rec" then
     table.insert(levels, amp)
-  elseif tape.state == "dub" and tape_view.wave and tape_view.seconds > 0 then
+  elseif (tape.state == "dub" or tape.state == "tail") and tape_view.wave and tape_view.seconds > 0 then
     -- La bande réécrit l'ancien contenu multiplié par sos, plus ce qui
     -- entre : l'image fait de même, pour chaque colonne traversée depuis
     -- le dernier message (une boucle courte en saute plusieurs à la fois).
     local c = math.floor(ph / (tape_view.seconds * sample_rate) * COLS) % COLS
-    local sos = params:get("tape_sos")
+    local sos = tape.state == "tail" and 1 or params:get("tape_sos")
     local n, dir = 1, 1
     if dub_col then
       n = (c - dub_col) % COLS
@@ -194,6 +229,10 @@ function tape.level_in(wph, amp, ph)
       tape_view.wave[i + 1] = math.sqrt(base * base + amp * amp)
     end
     dub_col = c
+    if tape.state == "tail" then
+      tail_quiet = amp < TAIL_FLOOR and tail_quiet + 1 or 0
+      if tail_quiet >= TAIL_QUIET or util.time() - tail_start > TAIL_MAX then end_tail() end
+    end
   end
 end
 
@@ -216,6 +255,9 @@ function tape.k3()
     tape.state = "empty"
   elseif st == "rec" then
     tape.close()
+  elseif st == "tail" then
+    -- la queue se dépose encore : K3 enchaîne sur un overdub
+    end_tail(true)
   elseif st == "play" then
     tape.state = "dub"
     dub_col = nil
@@ -237,6 +279,7 @@ function tape.k3_label()
   if st == "armed" then return "ARM", true, true end
   if st == "rec" then return "REC", true, true end
   if st == "dub" then return "DUB", true, true end
+  if st == "tail" then return "TAIL", true, true end
   if st == "empty" then return "REC", false, false end
   return "DUB", false, false
 end
@@ -244,6 +287,7 @@ end
 -- K3 tenu : effacer la bande
 function tape.clear()
   cancel_wait()
+  if tape.state == "tail" then end_tail() end
   engine.tape_clear(1)
   tape.state = "empty"
   levels = {}
@@ -260,6 +304,7 @@ end
 -- la lecture a été lancée ou arrêtée
 function tape.play_changed(on)
   if not tape.on() then return end
+  if tape.state == "tail" and on == 0 then end_tail() end
   if tape.state == "dub" and on == 0 then engine.tape_dub(0) end
   if tape.state == "play" or tape.state == "dub" or tape.state == "stop" then
     tape.state = on == 1 and "play" or "stop"
