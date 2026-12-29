@@ -218,6 +218,8 @@ local STAGES = {
     name = function() return "mod " .. mods.current end,
     short = "MDS",
     icon = "mod",
+    -- hors du menu, le numéro du modulateur affiché suit l'icône
+    tag = function() return tostring(mods.current) end,
     pages = function() return mods.pages(mods.current) end,
     keys = {
       {
@@ -366,48 +368,44 @@ local function mmss(seconds)
 end
 
 -- ligne du haut : l'étage et ses points de page, le rôle de K2 et K3,
--- l'horloge. K1 maintenu : l'icône et le nom de l'étage, gris s'il est éteint.
+-- l'horloge.
 local function draw_top()
   local st = STAGES[stage]
-  if shift then
-    -- Un seul étage à la fois : son icône et son nom, blancs s'il est
-    -- allumé, gris s'il est éteint. E1 fait défiler la chaîne ; les points
-    -- disent où on en est, comme ceux des pages.
-    local off = st.on and params:get(st.on) == 0
-    local level = off and 4 or 15
-    local name = type(st.name) == "function" and st.name() or st.name
-    local rows = ICONS[st.icon]
-    local x = 0
-    if rows then
-      screen.level(level)
-      for j, row in ipairs(rows) do
-        for i = 1, #row do
-          if string.sub(row, i, i) == "#" then screen.rect(i - 1, j, 1, 1) end
-        end
+  -- L'étage est montré par son icône, blanche s'il est allumé, grise s'il
+  -- est éteint. Seule, suivie des points de page, en temps normal ; avec
+  -- son nom quand K1 est tenu et que E1 fait défiler la chaîne.
+  local off = st.on and params:get(st.on) == 0
+  local level = off and 4 or 15
+  local rows = ICONS[st.icon]
+  local x = 0
+  if rows then
+    screen.level(level)
+    for j, row in ipairs(rows) do
+      for i = 1, #row do
+        if string.sub(row, i, i) == "#" then screen.rect(i - 1, j, 1, 1) end
       end
-      screen.fill()
-      x = #rows[1] + 3
     end
+    screen.fill()
+    x = #rows[1] + 3
+  end
+  if shift then
     screen.level(level)
     screen.move(x, 7)
-    screen.text(name)
-    x = x + screen.text_extents(name) + 4
-    for i = 1, #STAGES do
-      screen.level(i == stage and 15 or 2)
-      screen.rect(x + (i - 1) * 4, 4, 2, 2)
-      screen.fill()
-    end
+    screen.text(type(st.name) == "function" and st.name() or st.name)
   else
-    screen.level(15)
-    screen.move(0, 7)
-    local name = type(st.name) == "function" and st.name() or st.name
+    -- ce que l'icône ne dit pas : lequel des modulateurs, par exemple
+    if st.tag then
+      local tag = st.tag()
+      screen.level(level)
+      screen.move(x, 7)
+      screen.text(tag)
+      x = x + screen.text_extents(tag) + 3
+    end
     local pages = pages_of(st)
-    screen.text(name)
     if #pages > 1 then
-      local x = screen.text_extents(name) + 4
       for i = 1, #pages do
-        screen.level(i == page_index(st) and 15 or 2)
-        screen.rect(x + (i - 1) * 4, 4, 2, 2)
+        screen.level(i == page_index(st) and level or 2)
+        screen.rect(x + 1 + (i - 1) * 4, 4, 2, 2)
         screen.fill()
       end
     end

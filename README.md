@@ -350,11 +350,11 @@ seen from above. **Size** makes it larger, **Decay** raises the plate that fills
 
 ## The screen
 
-- **Top line:** the stage, what **K2** and **K3** do right now, and the clock (a square that flashes on each beat).
+- **Top line:** the icon of the stage and the dots of its pages, what **K2** and **K3** do right now, and the clock (a square that flashes on each beat).
 - **Middle:** a view of the stage. For the source: the waveform of the sample, the playhead and the time.
 - **Bottom:** the two settings of the page.
 
-While K1 is held, the left of the top line shows the current stage as an icon and its name: white when the stage is on, grey when it is off. E1 scrolls through the chain, and the dots after the name show where you are in it. The right of the line shows what **K2** and **K3** do while K1 is held, when they do something.
+The left of the top line shows the current stage as an icon, white when the stage is on and grey when it is off, followed by the dots of its pages. While K1 is held, the name of the stage replaces the dots, and E1 scrolls through the chain. The right of the line then shows what **K2** and **K3** do while K1 is held, when they do something.
 
 ## License
 
