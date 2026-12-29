@@ -28,6 +28,23 @@ local held = {}
 local draw_source, draw_mosaic, draw_ring, draw_deform, draw_vast, draw_mod
 local mods, tape
 
+-- Les icônes des étages, 9 x 7 pixels au plus : elles tiennent dans la
+-- ligne du haut. Chacune reprend en petit ce que montre son étage.
+local ICONS = {
+  -- une forme d'onde
+  source = { "....#....", "..#.#.#..", "..#.#.#.#", "#.#.#.#.#", "..#.#.#.#", "..#.#.#..", "....#...." },
+  -- des grains épars
+  mosaic = { "##...#.", "##.....", "...##.#", "#..##..", "......#", ".#..##.", "....##." },
+  -- un banc de bandes, avec un pic
+  ring = { "....#....", "....#....", "..#.#.#..", "..#.#.#..", "#.#.#.#.#", "#.#.#.#.#", "#.#.#.#.#" },
+  -- l'escalier d'un signal écrasé
+  deform = { ".......##", ".......#.", ".....###.", ".....#...", "...###...", "...#.....", "####....." },
+  -- les cercles du delay
+  vast = { "..###..", ".#...#.", "#..#..#", "#.#.#.#", "#..#..#", ".#...#.", "..###.." },
+  -- une onde de modulation
+  mod = { "..#......", ".#.#.....", ".#.#.....", "#...#...#", ".....#.#.", ".....#.#.", "......#.." },
+}
+
 -- Les étages, dans l'ordre du signal.
 -- pages : deux réglages par page (E2, E3). Un réglage est un identifiant de
 --   param, ou { id, mode = id du param de mode, label = nom court à
@@ -37,6 +54,7 @@ local mods, tape
 local STAGES = {
   {
     name = "source",
+    icon = "source",
     short = "SRC",
     pages = {
       { "level", { "src_speed", mode = "src_scale" } },
@@ -98,6 +116,7 @@ local STAGES = {
   },
   {
     name = "mosaic",
+    icon = "mosaic",
     short = "MOS",
     on = "mos_on",
     pages = {
@@ -124,6 +143,7 @@ local STAGES = {
   },
   {
     name = "ring",
+    icon = "ring",
     short = "RNG",
     on = "ring_on",
     pages = {
@@ -145,6 +165,7 @@ local STAGES = {
   },
   {
     name = "deform",
+    icon = "deform",
     short = "DEF",
     on = "def_on",
     pages = {
@@ -163,6 +184,7 @@ local STAGES = {
   },
   {
     name = "vast",
+    icon = "vast",
     short = "VST",
     on = "vast_on",
     pages = {
@@ -195,6 +217,7 @@ local STAGES = {
     -- affiché, et dépendent de son type.
     name = function() return "mod " .. mods.current end,
     short = "MDS",
+    icon = "mod",
     pages = function() return mods.pages(mods.current) end,
     keys = {
       {
@@ -343,28 +366,37 @@ local function mmss(seconds)
 end
 
 -- ligne du haut : l'étage et ses points de page, le rôle de K2 et K3,
--- l'horloge. K1 maintenu : trois étages de la chaîne, le courant en clair, un
--- effet éteint en minuscules.
+-- l'horloge. K1 maintenu : l'icône et le nom de l'étage, gris s'il est éteint.
 local function draw_top()
   local st = STAGES[stage]
   if shift then
-    -- Trois étages à la fois : le précédent, le courant en clair, le
-    -- suivant, chacun à sa place fixe. Un effet éteint est en minuscules.
-    -- La chaîne défile sous l'étage courant, et la droite de la ligne
-    -- reste libre pour les actions de K1 + K2 / K3.
-    for slot = -1, 1 do
-      local other = STAGES[stage + slot]
-      if other then
-        local off = other.on and params:get(other.on) == 0
-        screen.level(slot == 0 and 15 or (off and 2 or 5))
-        screen.move(34 + slot * 21, 7)
-        screen.text_center(off and string.lower(other.short) or other.short)
+    -- Un seul étage à la fois : son icône et son nom, blancs s'il est
+    -- allumé, gris s'il est éteint. E1 fait défiler la chaîne ; les points
+    -- disent où on en est, comme ceux des pages.
+    local off = st.on and params:get(st.on) == 0
+    local level = off and 4 or 15
+    local name = type(st.name) == "function" and st.name() or st.name
+    local rows = ICONS[st.icon]
+    local x = 0
+    if rows then
+      screen.level(level)
+      for j, row in ipairs(rows) do
+        for i = 1, #row do
+          if string.sub(row, i, i) == "#" then screen.rect(i - 1, j, 1, 1) end
+        end
       end
+      screen.fill()
+      x = #rows[1] + 3
     end
-    -- une flèche de chaque côté quand la chaîne continue
-    screen.level(3)
-    if STAGES[stage - 2] then screen.move(0, 7) screen.text("<") end
-    if STAGES[stage + 2] then screen.move(65, 7) screen.text(">") end
+    screen.level(level)
+    screen.move(x, 7)
+    screen.text(name)
+    x = x + screen.text_extents(name) + 4
+    for i = 1, #STAGES do
+      screen.level(i == stage and 15 or 2)
+      screen.rect(x + (i - 1) * 4, 4, 2, 2)
+      screen.fill()
+    end
   else
     screen.level(15)
     screen.move(0, 7)
