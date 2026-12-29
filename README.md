@@ -189,12 +189,21 @@ entering anything.
 Recording the `output` of the chain takes the sound with its effects. Played back,
 it goes through the effects again.
 
+While the tape is empty, the player keeps reading the file. This is how a sample is
+resampled with its effects: play the sample, set **Material** to `tape` and **Input**
+to `output`, press K3 to record and K3 again to close. The tape now holds the
+processed sample, and the player switches to it. Clearing the tape gives the sample
+back.
+
+On the screen, the tape keeps the scale of its first take: an overdub that erases
+(**Sos** below 100%) makes the waveform shrink, pass after pass.
+
 To know:
 
 - the tape holds 2 minutes at most;
-- a file and the tape do not play together: switching **Material** switches what the
-  player reads. Loading a file switches back to `file`. The tape keeps its content
-  until it is cleared or the script is closed;
+- a file and a recorded tape do not play together: the player reads one or the
+  other. Loading a file while the tape holds something switches back to `file`. The
+  tape keeps its content until it is cleared or the script is closed;
 - overdubbing writes where the player reads, so it is meant for normal speed. At
   another speed the new layer is recorded with gaps or repeats;
 - there is no undo of an overdub.

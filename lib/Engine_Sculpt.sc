@@ -133,9 +133,7 @@ Engine_Sculpt : CroneEngine {
 			playing = msg[1] > 0;
 			// pendant un échange de buffer, la lecture repartira à sa fin
 			if(swapping.not) {
-				if(playing and: { onTape.not or: { tapeLen > 64 } }) {
-					player.set(\t_reset, 1, \play, 1)
-				} { player.set(\play, 0) };
+				if(playing) { player.set(\t_reset, 1, \play, 1) } { player.set(\play, 0) };
 			};
 		});
 		this.addCommand(\level, "f", { |msg| player.set(\level, msg[1]) });
@@ -152,7 +150,9 @@ Engine_Sculpt : CroneEngine {
 		// longueur revient par /sculpt/tapelen, et la lecture repart.
 		this.addCommand(\tape_rec, "i", { |msg|
 			if(msg[1] > 0) {
-				player.set(\play, 0);
+				// Bande vide, le lecteur lit encore le fichier : il continue,
+				// et la bande peut prendre le sample traité par la chaîne.
+				if(this.readsTape) { player.set(\play, 0) };
 				tape.set(\dub, 0, \rec, 1, \t_start, 1);
 			} {
 				tape.set(\rec, 0);
@@ -161,7 +161,7 @@ Engine_Sculpt : CroneEngine {
 		// impose la longueur utile, en images (prise calée sur le tempo)
 		this.addCommand(\tape_len, "f", { |msg|
 			tapeLen = msg[1];
-			if(onTape) { player.set(\content, tapeLen.max(1)) };
+			if(this.readsTape) { player.set(\content, tapeLen.max(1)) };
 		});
 		this.addCommand(\tape_dub, "i", { |msg| tape.set(\dub, msg[1]) });
 		this.addCommand(\tape_sos, "f", { |msg| tape.set(\sos, msg[1]) });
@@ -170,7 +170,11 @@ Engine_Sculpt : CroneEngine {
 			tape.set(\rec, 0, \dub, 0);
 			tapeLen = 0;
 			playing = false;
-			if(onTape) { player.set(\play, 0, \content, 1) };
+			// bande vide : le lecteur revient au fichier, à l'arrêt
+			if(onTape) {
+				player.set(\play, 0);
+				{ 0.04.wait; player.set(\buf, buf, \content, 0, \t_reset, 1) }.fork;
+			};
 			{ 0.05.wait; tapeBuf.zero }.fork;
 		});
 		this.addCommand(\tape_save, "s", { |msg|
@@ -191,9 +195,18 @@ Engine_Sculpt : CroneEngine {
 			// La prise est finie : sa longueur est celle de la bande, et la
 			// lecture repart du début (Lua peut ensuite l'arrondir).
 			OSCFunc({ |msg|
+				var fromFile = playing and: { this.readsTape.not };
+				var go = {
+					player.set(\buf, tapeBuf, \content, tapeLen.max(1), \t_reset, 1, \play, 1);
+				};
 				tapeLen = msg[3];
 				playing = true;
-				if(onTape) { player.set(\content, tapeLen.max(1), \t_reset, 1, \play, 1) };
+				// Le lecteur passe du fichier à la bande. S'il jouait, on coupe
+				// d'abord le fichier (fondu de 10 ms) : la boucle part 12 ms
+				// plus tard, et garde ensuite ce décalage sans dériver.
+				if(onTape) {
+					if(fromFile) { player.set(\play, 0); { 0.012.wait; go.value }.fork } { go.value };
+				};
 				lua.sendMsg("/sculpt/tapelen", tapeLen, context.server.sampleRate);
 			}, '/sculpt/tapelen'),
 			OSCFunc({ |msg| lua.sendMsg("/sculpt/taperec", msg[3], msg[4], msg[5]) }, '/sculpt/taperec')
@@ -414,18 +427,22 @@ Engine_Sculpt : CroneEngine {
 
 	// Charge un fichier en RAM, puis le donne au lecteur. Répond à Lua par
 	// /sculpt/loaded : durée en secondes (0 = échec), puis la forme d'onde.
+	// Le lecteur lit la bande quand on l'a choisie et qu'elle contient quelque
+	// chose. Vide, elle laisse le lecteur sur le fichier.
+	readsTape { ^onTape and: { tapeLen > 64 } }
+
 	// Le lecteur change de buffer : le fichier ou la bande. Comme pour un
 	// chargement, on coupe le son le temps de l'échange.
 	swapSource {
-		var b = if(onTape) { tapeBuf } { buf };
-		var content = if(onTape) { tapeLen.max(1) } { 0 };
+		var b = if(this.readsTape) { tapeBuf } { buf };
+		var content = if(this.readsTape) { tapeLen.max(1) } { 0 };
 		swapping = true;
 		player.set(\play, 0);
 		{
 			0.04.wait;
 			player.set(\buf, b, \content, content, \t_reset, 1);
 			swapping = false;
-			if(playing and: { onTape.not or: { tapeLen > 64 } }) { player.set(\play, 1) };
+			if(playing) { player.set(\play, 1) };
 		}.fork;
 	}
 
@@ -456,13 +473,13 @@ Engine_Sculpt : CroneEngine {
 				// arrive pendant le fondu, chacun libère bien son ancien buffer)
 				buf = b;
 				// un fichier chargé pendant qu'on lit la bande attend son tour
-				if(onTape.not) {
+				if(this.readsTape.not) {
 					swapping = true;
 					player.set(\play, 0);
 				};
 				{
 					0.04.wait;
-					if(onTape.not) {
+					if(this.readsTape.not) {
 						player.set(\buf, b, \content, 0, \t_reset, 1);
 						swapping = false;
 						if(playing) { player.set(\play, 1) };

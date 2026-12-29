@@ -29,6 +29,7 @@ local state = {
   wave = nil,      -- forme d'onde : crêtes 0..1, une par colonne d'écran
   loading = false, -- un chargement est en cours
   failed = false,  -- le dernier chargement a échoué
+  wave_top = nil,  -- le niveau qui remplit l'écran ; nil : la plus haute crête
   mos_phase = 0,   -- tête d'écriture de MOSAIC dans son buffer, 0..1
   mos_read = 0,    -- sa tête de lecture en mode stretch, 0..1
   mos_env = {},    -- niveau écrit dans le buffer de MOSAIC, une case par colonne

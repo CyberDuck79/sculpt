@@ -23,8 +23,12 @@ local waiting      -- la coroutine qui attend une mesure
 local sample_rate = 48000
 
 -- ce que l'écran montre du fichier, mis de côté pendant qu'on est sur la bande
-local file_view = { wave = nil, seconds = 0 }
-local tape_view = { wave = nil, seconds = 0 }
+-- top : le niveau qui remplit la hauteur de l'écran. Pour la bande il est
+-- fixé à la prise, pour qu'un overdub qui efface se voie baisser.
+local file_view = { wave = nil, seconds = 0, top = nil }
+local tape_view = { wave = nil, seconds = 0, top = nil }
+-- en overdub : la dernière colonne écrite
+local dub_col
 
 function tape.init(s, p)
   state, parameters = s, p
@@ -41,15 +45,23 @@ end
 
 -- l'écran passe d'une matière à l'autre
 local function show(view)
-  state.wave, state.seconds = view.wave, view.seconds
+  state.wave, state.seconds, state.wave_top = view.wave, view.seconds, view.top
   state.failed = false
   parameters.src_refresh()
+end
+
+-- Ce que le lecteur lit : la bande si on l'a choisie et qu'elle contient
+-- quelque chose, sinon le fichier. Une bande vide laisse jouer le sample,
+-- qu'on peut ainsi enregistrer avec ses effets.
+local function current()
+  if tape.on() and tape_view.seconds > 0 then return tape_view end
+  return file_view
 end
 
 -- un fichier vient d'être chargé : c'est lui qu'on regarde
 function tape.file_loaded()
   file_view.wave, file_view.seconds = state.wave, state.seconds
-  if tape.on() then params:set("src_material", 1) end
+  if tape.on() and tape_view.seconds > 0 then params:set("src_material", 1) end
 end
 
 function tape.material_changed()
@@ -59,13 +71,7 @@ function tape.material_changed()
   engine.tape_dub(0)
   if tape.state == "dub" then tape.state = "play" end
   engine.tape_mode(tape.on() and 1 or 0)
-  if tape.on() then
-    show(tape_view)
-    -- le lecteur ne joue la bande que s'il y a quelque chose dessus
-    if tape_view.seconds <= 0 then params:set("play", 0) end
-  else
-    show(file_view)
-  end
+  show(current())
 end
 
 local function bar_beats() return 4 end
@@ -76,7 +82,6 @@ local function begin_rec()
   levels = {}
   start_beat = clock.get_beats()
   tape.state = "rec"
-  params:set("play", 0, true)
   engine.tape_rec(1)
   -- longueur fixée : la prise se ferme toute seule
   local bars = ({ 0, 1, 2, 4, 8 })[params:get("tape_bars")]
@@ -158,11 +163,13 @@ function tape.length_in(frames, sr)
     for i = a, b do top = math.max(top, levels[i] or 0) end
     wave[c] = top
   end
-  tape_view.wave, tape_view.seconds = wave, seconds
+  local top = 0.001
+  for c = 1, COLS do top = math.max(top, wave[c]) end
+  tape_view.wave, tape_view.seconds, tape_view.top = wave, seconds, top
   params:set("src_start", 0)
   params:set("src_length", 1)
   params:set("play", 1, true)
-  if tape.on() then show(tape_view) end
+  if tape.on() then show(current()) end
 end
 
 -- pendant une prise ou un overdub : le niveau qui s'écrit, et où
@@ -170,8 +177,23 @@ function tape.level_in(wph, amp, ph)
   if tape.state == "rec" then
     table.insert(levels, amp)
   elseif tape.state == "dub" and tape_view.wave and tape_view.seconds > 0 then
-    local c = math.floor(ph / (tape_view.seconds * sample_rate) * COLS) % COLS + 1
-    tape_view.wave[c] = math.max(tape_view.wave[c] or 0, amp)
+    -- La bande réécrit l'ancien contenu multiplié par sos, plus ce qui
+    -- entre : l'image fait de même, pour chaque colonne traversée depuis
+    -- le dernier message (une boucle courte en saute plusieurs à la fois).
+    local c = math.floor(ph / (tape_view.seconds * sample_rate) * COLS) % COLS
+    local sos = params:get("tape_sos")
+    local n, dir = 1, 1
+    if dub_col then
+      n = (c - dub_col) % COLS
+      if n > COLS / 2 then n, dir = COLS - n, -1 end
+      n = math.min(n, 16)
+    end
+    for k = 1, n do
+      local i = dub_col and ((dub_col + dir * k) % COLS) or c
+      local base = (tape_view.wave[i + 1] or 0) * sos
+      tape_view.wave[i + 1] = math.sqrt(base * base + amp * amp)
+    end
+    dub_col = c
   end
 end
 
@@ -196,6 +218,7 @@ function tape.k3()
     tape.close()
   elseif st == "play" then
     tape.state = "dub"
+    dub_col = nil
     engine.tape_dub(1)
   elseif st == "dub" then
     tape.state = "play"
@@ -204,6 +227,7 @@ function tape.k3()
     -- à l'arrêt : repartir en overdub
     params:set("play", 1)
     tape.state = "dub"
+    dub_col = nil
     engine.tape_dub(1)
   end
 end
@@ -223,9 +247,9 @@ function tape.clear()
   engine.tape_clear(1)
   tape.state = "empty"
   levels = {}
-  tape_view.wave, tape_view.seconds = nil, 0
+  tape_view.wave, tape_view.seconds, tape_view.top = nil, 0, nil
   params:set("play", 0, true)
-  if tape.on() then show(tape_view) end
+  if tape.on() then show(current()) end
 end
 
 -- K2 pendant une prise : la fermer

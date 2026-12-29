@@ -504,12 +504,17 @@ draw_source = function()
   local start, len = parameters.src_region()
   local from, to = math.floor(start * 128), math.min(127, math.ceil((start + len) * 128) - 1)
   local reversed = params:get("src_reverse") == 1
-  -- les crêtes sont ramenées à la plus haute : un sample faible reste lisible
-  local top = 0.001
-  for _, v in ipairs(state.wave) do top = math.max(top, v) end
+  -- Les crêtes sont ramenées à la plus haute : un sample faible reste
+  -- lisible. La bande garde l'échelle de sa prise : un overdub qui efface
+  -- se voit baisser, un overdub qui empile s'arrête au bord.
+  local top = state.wave_top
+  if not top then
+    top = 0.001
+    for _, v in ipairs(state.wave) do top = math.max(top, v) end
+  end
   for i, v in ipairs(state.wave) do
     local x = i - 1
-    local h = math.max(1, util.round(VIZ_HALF * v / top))
+    local h = util.clamp(util.round(VIZ_HALF * v / top), 1, VIZ_HALF)
     local level = 1
     if x >= from and x <= to then
       -- ce qui est déjà lu dans ce tour de boucle est plus clair
