@@ -33,6 +33,9 @@ Engine_Sculpt : CroneEngine {
 	// la bande : son buffer, son synth, sa longueur utile, et si c'est elle
 	// que lit le lecteur
 	var tapeBuf, tape, monitor, posBus, tapeLen = 0, onTape = false, monOn = false, tapeFuncs;
+	// ce que la bande enregistre (0 l'entrée, 1 la sortie de la chaîne), et le
+	// bus qui contourne la chaîne
+	var tapeSrc = 0, postBus;
 	// numéro du dernier chargement demandé : un fichier lent qui arrive
 	// après un autre plus récent est ignoré
 	var loadId = 0;
@@ -101,9 +104,10 @@ Engine_Sculpt : CroneEngine {
 			40 * (2 ** (i * 8.64 / (SculptDefs.ringBands - 1))) });
 		ringMute = 1 ! SculptDefs.ringBands;
 		posBus = Bus.audio(s, 1);
+		postBus = Bus.audio(s, 2);
 		tapeBuf = Buffer.alloc(s, (s.sampleRate * (tapeSeconds + tapeTail + 0.1)).asInteger, 2);
 		s.sync;
-		player = Synth(\sculpt_player, [\out, srcBus, \buf, buf, \posBus, posBus], grpSrc);
+		player = Synth(\sculpt_player, [\out, srcBus, \direct, postBus, \buf, buf, \posBus, posBus], grpSrc);
 		monitor = Synth.tail(grpSrc, \sculpt_monitor, [\out, srcBus,
 			\inL, context.in_b[0].index, \inR, context.in_b[1].index]);
 		// après les effets : c'est là que la bande prend la sortie de la chaîne
@@ -117,7 +121,7 @@ Engine_Sculpt : CroneEngine {
 		mosaic = Synth.newPaused(\sculpt_mosaic, [\bus, srcBus, \bufL, mosBufs[0], \bufR, mosBufs[1],
 			\envBase, envBufs[0].bufnum, \envSteps, contourSteps,
 			\patBuf, mosPat, \snapBuf, mosSnap, \bypass, 1], grpMos);
-		outSynth = Synth(\sculpt_out, [\in, srcBus, \out, context.out_b.index], grpOut);
+		outSynth = Synth(\sculpt_out, [\in, srcBus, \direct, postBus, \out, context.out_b.index], grpOut);
 
 		// La tête d'écriture de MOSAIC (0..1) et le niveau écrit, relayés à
 		// Lua tels quels : un poll les lisserait et en perdrait en route.
@@ -165,7 +169,11 @@ Engine_Sculpt : CroneEngine {
 		});
 		this.addCommand(\tape_dub, "i", { |msg| tape.set(\dub, msg[1]) });
 		this.addCommand(\tape_sos, "f", { |msg| tape.set(\sos, msg[1]) });
-		this.addCommand(\tape_src, "i", { |msg| tape.set(\src, msg[1]) });
+		this.addCommand(\tape_src, "i", { |msg|
+			tapeSrc = msg[1];
+			tape.set(\src, tapeSrc);
+			this.updateBypass;
+		});
 		this.addCommand(\tape_clear, "i", {
 			tape.set(\rec, 0, \dub, 0);
 			tapeLen = 0;
@@ -173,7 +181,7 @@ Engine_Sculpt : CroneEngine {
 			// bande vide : le lecteur revient au fichier, à l'arrêt
 			if(onTape) {
 				player.set(\play, 0);
-				{ 0.04.wait; player.set(\buf, buf, \content, 0, \t_reset, 1) }.fork;
+				{ 0.04.wait; player.set(\buf, buf, \content, 0, \t_reset, 1); this.updateBypass }.fork;
 			};
 			{ 0.05.wait; tapeBuf.zero }.fork;
 		});
@@ -198,6 +206,7 @@ Engine_Sculpt : CroneEngine {
 				var fromFile = playing and: { this.readsTape.not };
 				var go = {
 					player.set(\buf, tapeBuf, \content, tapeLen.max(1), \t_reset, 1, \play, 1);
+					this.updateBypass;
 				};
 				tapeLen = msg[3];
 				playing = true;
@@ -431,6 +440,14 @@ Engine_Sculpt : CroneEngine {
 	// chose. Vide, elle laisse le lecteur sur le fichier.
 	readsTape { ^onTape and: { tapeLen > 64 } }
 
+	// Une bande enregistrée à la sortie de la chaîne porte déjà les effets :
+	// tant que l'entrée reste sur la sortie de la chaîne, sa lecture la
+	// contourne. Sinon chaque passage, et chaque overdub, les appliquerait
+	// une fois de plus. Le fichier, lui, traverse toujours la chaîne.
+	updateBypass {
+		player.set(\bp, (this.readsTape and: { tapeSrc == 1 }).asInteger);
+	}
+
 	// Le lecteur change de buffer : le fichier ou la bande. Comme pour un
 	// chargement, on coupe le son le temps de l'échange.
 	swapSource {
@@ -441,6 +458,7 @@ Engine_Sculpt : CroneEngine {
 		{
 			0.04.wait;
 			player.set(\buf, b, \content, content, \t_reset, 1);
+			this.updateBypass;
 			swapping = false;
 			if(playing) { player.set(\play, 1) };
 		}.fork;
@@ -500,7 +518,7 @@ Engine_Sculpt : CroneEngine {
 		folFunc.free;
 		tapeFuncs.do(_.free);
 		[tape, monitor].do { |x| x !? { x.free } };
-		tapeBuf.free; posBus.free;
+		tapeBuf.free; posBus.free; postBus.free;
 		followers.do { |f| f !? { f.free } };
 		[grpTapSrc, grpTapOut].do { |g| g !? { g.free } };
 		[player, mosaic, ringShape, ringSynth, defSynth, vastSynth, outSynth,

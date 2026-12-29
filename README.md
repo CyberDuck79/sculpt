@@ -177,7 +177,7 @@ With the tape, the keys change:
 | Page | E2 | E3 |
 |---|---|---|
 | 5 | **Material**: `file` or `tape` | **Input**: what the tape records, the audio `input` of the norns or the `output` of the effect chain |
-| 6 | **Sos**: while overdubbing, how much of what was there is kept at each pass. At 100% everything piles up; lower, the older layers fade away | **Monitor**: sends the audio input of the norns through the effects, whether you record or not |
+| 6 | **Sos**: while overdubbing, how much of what was there is kept at each pass. At 100% everything piles up; lower, the older layers fade away | **In level**: how much of the audio input of the norns goes into the effects, whether you record or not. At 0% by default |
 | 7 | **Rec len**: `free`, or 1, 2, 4 or 8 bars, after which the loop closes by itself | **Rec start**: `now`, or `next bar` |
 
 With **Rec start** on `next bar`, K3 arms the recording (`ARM` blinks) and it starts
@@ -186,8 +186,17 @@ nearest bar, and the recording carries on to the end of the bar if it has to. Th
 tempo of the sample is set to the tempo of the clock, so `sync` works without
 entering anything.
 
-Recording the `output` of the chain takes the sound with its effects. Played back,
-it goes through the effects again.
+Recording the `output` of the chain takes the sound with its effects. The loop then
+carries them already, so as long as **Input** stays on `output` it plays straight to
+the output, around the effects: they are not applied a second time, and an overdub
+does not pile them up. The effects keep working on what comes in, so each new layer
+is recorded with them. Set **Input** back to `input` and the loop goes through the
+effects again.
+
+**In level** is needed to record your instrument with `output`: at 0%, nothing of the
+input reaches the effects. It is at 0% by default because the norns already lets you
+hear the input as it is (**LEVELS > monitor**), and both together colour the sound
+when the effects are off.
 
 While the tape is empty, the player keeps reading the file. This is how a sample is
 resampled with its effects: play the sample, set **Material** to `tape` and **Input**

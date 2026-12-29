@@ -374,8 +374,10 @@ function parameters.add_source()
   -- en overdub, la part de l'ancien contenu gardée à chaque passage
   params:add_control("tape_sos", "sos", controlspec.new(0, 1, "lin", 0, 1), pct)
   params:set_action("tape_sos", function(x) engine.tape_sos(x) end)
-  -- l'entrée du norns envoyée dans la chaîne
-  params:add_control("monitor", "monitor", controlspec.new(0, 1, "lin", 0, 0), pct)
+  -- Le niveau de l'entrée du norns envoyée dans la chaîne d'effets. À 0 par
+  -- défaut : norns fait déjà entendre l'entrée telle quelle (LEVELS >
+  -- monitor), et les deux ensemble se gênent quand les effets sont éteints.
+  params:add_control("monitor", "in level", controlspec.new(0, 1, "lin", 0, 0), pct)
   params:set_action("monitor", function(x) engine.monitor(x) end)
   -- longueur de la prise : libre, ou un nombre de mesures
   params:add_option("tape_bars", "rec length", { "free", "1 bar", "2 bars", "4 bars", "8 bars" }, 1)

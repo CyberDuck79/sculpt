@@ -85,7 +85,7 @@ SculptDefs {
 		// buffer (un fichier lu en entier, ou une lecture à l'envers depuis
 		// le début) : le raccord redevient alors un fondu de sortie puis
 		// d'entrée, sans recouvrement.
-		SynthDef(\sculpt_player, { |out, buf, posBus, play = 0, rate = 1, dir = 1, start = 0,
+		SynthDef(\sculpt_player, { |out, direct, buf, posBus, bp = 0, play = 0, rate = 1, dir = 1, start = 0,
 			len = 1, content = 0, xfade = 0.005, glide = 0, level = 1, t_reset = 0|
 			var phys = BufFrames.kr(buf);
 			var frames = Select.kr(content > 0, [phys, content.min(phys)]);
@@ -107,9 +107,15 @@ SculptDefs {
 					* (okB + ((1 - okB) * (tail * 0.5pi).sin)))
 				+ (BufRd.ar(2, buf, posB.clip(0, phys - 1), 1, 4) * x.cos * okB);
 			var amp = LagUD.kr(gate, 0.001, 0.01) * Lag.kr(level, 0.05);
+			var bypass;
 			SendReply.kr(Impulse.kr(30), '/sculpt/pos', A2K.kr(posA) / frames);
 			Out.ar(posBus, posA);
-			Out.ar(out, sig * amp);
+			// bp : 1 = la lecture sort après la chaîne d'effets, sans y passer.
+			// C'est le cas d'une bande enregistrée à la sortie de la chaîne :
+			// elle porte déjà les effets.
+			bypass = Lag.kr(bp, 0.02);
+			Out.ar(out, sig * amp * (1 - bypass));
+			Out.ar(direct, sig * amp * bypass);
 		}).add;
 
 		// La bande : enregistre dans le buffer que le lecteur relit.
@@ -587,8 +593,9 @@ SculptDefs {
 			ReplaceOut.ar(bus, (in * (1 - mixG)) + (out * mixG));
 		}).add;
 
-		SynthDef(\sculpt_out, { |in, out|
-			Out.ar(out, Limiter.ar(In.ar(in, 2), 0.99, 0.005));
+		// direct : ce qui contourne la chaîne d'effets et la rejoint ici
+		SynthDef(\sculpt_out, { |in, direct, out|
+			Out.ar(out, Limiter.ar(In.ar(in, 2) + In.ar(direct, 2), 0.99, 0.005));
 		}).add;
 	}
 }
